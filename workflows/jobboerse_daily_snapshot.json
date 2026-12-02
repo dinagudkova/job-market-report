@@ -1,0 +1,600 @@
+{
+  "name": "Jobbörse daily snapshot",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "cb086656-acf4-4938-b6da-cb5f91754e7b",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "jsCode": "const terms = ['Data Analyst', 'Product Analyst', 'BI Analyst', 'Analytics Engineer', 'Data Engineer'];\n\n// Today's date in Berlin as YYYY-MM-DD (en-CA locale gives this format)\nconst today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(new Date());\n\nreturn terms.map(term => ({ json: { search_term: term, snapshot_date: today } }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "1f8902e4-498e-43c7-954e-10db19d895b0",
+      "name": "Search terms"
+    },
+    {
+      "parameters": {
+        "url": "https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v6/jobs",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "was",
+              "value": "={{ $json.search_term }}"
+            },
+            {
+              "name": "wo",
+              "value": "Berlin"
+            },
+            {
+              "name": "umkreis",
+              "value": "25"
+            },
+            {
+              "name": "angebotsart",
+              "value": "1"
+            },
+            {
+              "name": "size",
+              "value": "100"
+            },
+            {
+              "name": "page",
+              "value": "1"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "jobboerse-jobsuche"
+            }
+          ]
+        },
+        "options": {
+          "pagination": {
+            "pagination": {
+              "parameters": {
+                "parameters": [
+                  {
+                    "name": "page",
+                    "value": "={{ $pageCount + 1 }}"
+                  }
+                ]
+              },
+              "paginationCompleteWhen": "other",
+              "completeExpression": "={{ ($response.body.ergebnisliste || []).length < 100 }}",
+              "limitPagesFetched": true,
+              "maxRequests": 10,
+              "requestInterval": 500
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        0
+      ],
+      "id": "782fed4b-03a8-4920-a022-3b25bd208fb4",
+      "name": "Jobbörse search"
+    },
+    {
+      "parameters": {
+        "jsCode": "// One row per search term: totals and facets are the same on every page, so keep the first page only\nconst seen = new Set();\nconst rows = [];\n\n$input.all().forEach((page, i) => {\n  // itemMatching(i) finds the 'Search terms' item that produced this page\n  const term = $('Search terms').itemMatching(i).json;\n  if (seen.has(term.search_term)) return;\n  seen.add(term.search_term);\n\n  rows.push({ json: {\n    snapshot_date: term.snapshot_date,\n    search_term: term.search_term,\n    max_ergebnisse: page.json.maxErgebnisse ?? null,\n    facetten: JSON.stringify(page.json.facetten ?? null),\n  }});\n});\n\nreturn rows;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        48
+      ],
+      "id": "e5fcb78d-f0e2-4808-b05e-4faa9bb963f6",
+      "name": "Meta rows"
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "value": "raw",
+          "mode": "list",
+          "cachedResultName": "raw"
+        },
+        "table": {
+          "__rl": true,
+          "value": "jobboerse_search_meta",
+          "mode": "list",
+          "cachedResultName": "jobboerse_search_meta"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "snapshot_date",
+              "displayName": "snapshot_date",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "search_term",
+              "displayName": "search_term",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "max_ergebnisse",
+              "displayName": "max_ergebnisse",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "facetten",
+              "displayName": "facetten",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "object",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "fetched_at",
+              "displayName": "fetched_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "skipOnConflict": true
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        848,
+        48
+      ],
+      "id": "9e189d2b-4dd7-431e-b76a-308f4132e711",
+      "name": "Save meta",
+      "credentials": {
+        "postgres": {
+          "id": "SnnwSbbcuPmlJlfU",
+          "name": "job-market postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// One row per posting per search term: flatten all pages into individual postings\nconst rows = [];\n\n$input.all().forEach((page, i) => {\n  const term = $('Search terms').itemMatching(i).json;\n  for (const job of page.json.ergebnisliste ?? []) {\n    if (!job.referenznummer) continue; // skip broken records instead of failing the whole run\n    rows.push({ json: {\n      snapshot_date: term.snapshot_date,\n      search_term: term.search_term,\n      refnr: job.referenznummer,\n      payload: JSON.stringify(job),\n    }});\n  }\n});\n\nreturn rows;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        -112
+      ],
+      "id": "961c0d2f-834d-47a1-b6a5-3deef5866a7d",
+      "name": "Snapshot rows"
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "value": "raw",
+          "mode": "list",
+          "cachedResultName": "raw"
+        },
+        "table": {
+          "__rl": true,
+          "value": "jobboerse_search_snapshot",
+          "mode": "list",
+          "cachedResultName": "jobboerse_search_snapshot"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "snapshot_date",
+              "displayName": "snapshot_date",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "search_term",
+              "displayName": "search_term",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "refnr",
+              "displayName": "refnr",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "payload",
+              "displayName": "payload",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "object",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "fetched_at",
+              "displayName": "fetched_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "skipOnConflict": true
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        848,
+        -112
+      ],
+      "id": "c59b9b85-784a-42a6-97f7-39c570ce735c",
+      "name": "Save snapshot",
+      "credentials": {
+        "postgres": {
+          "id": "SnnwSbbcuPmlJlfU",
+          "name": "job-market postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT DISTINCT s.refnr\nFROM raw.jobboerse_search_snapshot AS s\nLEFT JOIN raw.jobboerse_job_details AS d ON d.refnr = s.refnr\nWHERE d.refnr IS NULL\n  AND s.snapshot_date = (SELECT max(snapshot_date) FROM raw.jobboerse_search_snapshot);",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1072,
+        -112
+      ],
+      "id": "fb089264-8609-459b-adca-a9e02ef6b2b4",
+      "name": "New refnr",
+      "executeOnce": true,
+      "credentials": {
+        "postgres": {
+          "id": "SnnwSbbcuPmlJlfU",
+          "name": "job-market postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "=https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v4/jobdetails/{{ $json.refnr.base64Encode() }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "jobboerse-jobsuche"
+            }
+          ]
+        },
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 300
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1296,
+        -112
+      ],
+      "id": "389d45c5-6442-47d8-8224-2fae5800fa0c",
+      "name": "Jobbörse details",
+      "retryOnFail": true,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Keep successful responses only; count failures so they are visible in the execution log\nconst rows = [];\nlet failed = 0;\n\n$input.all().forEach((item, i) => {\n  const refnr = $('New refnr').itemMatching(i).json.refnr;\n  if (item.json.error || !item.json.referenznummer) { failed++; return; }\n  rows.push({ json: { refnr, payload: JSON.stringify(item.json) } });\n});\n\nconsole.log(`details ok: ${rows.length}, failed: ${failed}`);\nreturn rows;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1520,
+        -112
+      ],
+      "id": "71e61e08-dbc7-40d7-bd0b-fbb9f0756153",
+      "name": "Details rows"
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "value": "raw",
+          "mode": "list",
+          "cachedResultName": "raw"
+        },
+        "table": {
+          "__rl": true,
+          "value": "jobboerse_job_details",
+          "mode": "list",
+          "cachedResultName": "jobboerse_job_details"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "refnr",
+              "displayName": "refnr",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "payload",
+              "displayName": "payload",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "object",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "fetched_at",
+              "displayName": "fetched_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "skipOnConflict": true
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1744,
+        -112
+      ],
+      "id": "e927076c-8fa2-466c-b58b-d5578a76f26e",
+      "name": "Save details",
+      "credentials": {
+        "postgres": {
+          "id": "SnnwSbbcuPmlJlfU",
+          "name": "job-market postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 10,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        192
+      ],
+      "id": "3b66ee01-704e-4f40-bc8d-a1df124de406",
+      "name": "Schedule Trigger"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Search terms",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search terms": {
+      "main": [
+        [
+          {
+            "node": "Jobbörse search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Jobbörse search": {
+      "main": [
+        [
+          {
+            "node": "Meta rows",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Snapshot rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Meta rows": {
+      "main": [
+        [
+          {
+            "node": "Save meta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Snapshot rows": {
+      "main": [
+        [
+          {
+            "node": "Save snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save snapshot": {
+      "main": [
+        [
+          {
+            "node": "New refnr",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New refnr": {
+      "main": [
+        [
+          {
+            "node": "Jobbörse details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Jobbörse details": {
+      "main": [
+        [
+          {
+            "node": "Details rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Details rows": {
+      "main": [
+        [
+          {
+            "node": "Save details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Search terms",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "1d959d2f-3809-4aa2-93cc-52373189cdaa",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "1ffd5db691c0cde7e8d39dd685ff263e05ce83d250fa93153d4d771b19b6f5b3"
+  },
+  "nodeGroups": [],
+  "id": "OE2UoRKQZLl6IgTP",
+  "tags": []
+}
