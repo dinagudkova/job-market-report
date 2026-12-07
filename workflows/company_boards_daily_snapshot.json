@@ -1,0 +1,665 @@
+{
+  "name": "Company boards daily snapshot",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "c94a3af8-ee65-58d3-a806-e472fa77e32f",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 10,
+              "triggerAtMinute": 45
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        224
+      ],
+      "id": "612185fd-43e9-5f39-b579-4ed9a742a680",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Greenhouse and Ashby boards (both answer with JSON)\nSELECT ats, slug, company,\n       to_char((now() AT TIME ZONE 'Europe/Berlin')::date, 'YYYY-MM-DD') AS snapshot_date,\n       CASE ats\n         WHEN 'greenhouse' THEN 'https://boards-api.greenhouse.io/v1/boards/' || slug || '/jobs?content=true'\n         WHEN 'ashby'      THEN 'https://api.ashbyhq.com/posting-api/job-board/' || slug || '?includeCompensation=true'\n       END AS url\nFROM config.company_boards\nWHERE active AND ats IN ('greenhouse', 'ashby')\nORDER BY ats, slug;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        224,
+        0
+      ],
+      "id": "ec780328-b6d1-5547-b1dc-6834b9910ee8",
+      "name": "JSON boards",
+      "credentials": {
+        "postgres": {
+          "id": "SnnwSbbcuPmlJlfU",
+          "name": "job-market postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Personio boards (XML). No ?language=en: the English feed drops descriptions of German-only postings.\nSELECT ats, slug, company,\n       to_char((now() AT TIME ZONE 'Europe/Berlin')::date, 'YYYY-MM-DD') AS snapshot_date,\n       'https://' || slug || '.jobs.personio.de/xml' AS url\nFROM config.company_boards\nWHERE active AND ats = 'personio'\nORDER BY slug;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        224,
+        224
+      ],
+      "id": "78ed4bc0-1e39-5dd6-804c-91e77e46f236",
+      "name": "Personio boards",
+      "credentials": {
+        "postgres": {
+          "id": "SnnwSbbcuPmlJlfU",
+          "name": "job-market postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 1000
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        0
+      ],
+      "id": "34b005cc-389d-5623-ac21-5a5645165c69",
+      "name": "Fetch JSON board",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 1000
+            }
+          },
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        224
+      ],
+      "id": "ec8ea6af-cf86-50dc-aae3-6f0099180af4",
+      "name": "Fetch Personio feed",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// One item per board with the normalised result of the API call.\n// Greenhouse and Ashby both return { jobs: [...] }; the long description fields\n// are split off so the daily snapshot stays small (they go to ats_posting_texts).\nconst TEXT_FIELDS = {\n  greenhouse: ['content'],\n  ashby: ['descriptionHtml', 'descriptionPlain'],\n};\n\nfunction errorInfo(err) {\n  if (!err) return { status: null, text: 'unexpected response: no jobs array' };\n  if (typeof err === 'string') return { status: null, text: err };\n  const status = err.httpCode ?? err.status ?? err.statusCode ?? null;\n  return { status: status ? Number(status) : null, text: String(err.message ?? JSON.stringify(err)).slice(0, 1000) };\n}\n\nfunction splitJob(job, textFields) {\n  const payload = { ...job };\n  const description = {};\n  for (const field of textFields) {\n    if (field in payload) {\n      if (payload[field] !== null && payload[field] !== '') description[field] = payload[field];\n      delete payload[field];\n    }\n  }\n  return { job_id: String(job.id), payload, description };\n}\n\nreturn $input.all().map((item, i) => {\n  const board = $('JSON boards').itemMatching(i).json;\n  const base = { snapshot_date: board.snapshot_date, ats: board.ats, slug: board.slug };\n\n  if (item.json.error || !Array.isArray(item.json.jobs)) {\n    const err = errorInfo(item.json.error);\n    return { json: { ...base, ok: false, http_status: err.status, error: err.text, jobs: [] } };\n  }\n\n  const jobs = item.json.jobs\n    .filter(job => job && job.id !== undefined && job.id !== null)\n    .map(job => splitJob(job, TEXT_FIELDS[board.ats] ?? []));\n  return { json: { ...base, ok: true, http_status: 200, error: null, jobs } };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "id": "af851bad-b995-578f-bcf9-5bc53b70f549",
+      "name": "JSON board results"
+    },
+    {
+      "parameters": {
+        "jsCode": "// One item per Personio board. The feed is XML (<workzag-jobs><position>...</position></workzag-jobs>);\n// it is parsed here with a small parser, so no extra node or library is needed.\n\nfunction decode(text) {\n  const cdata = text.match(/^\\s*<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>\\s*$/);\n  if (cdata) return cdata[1];\n  return text\n    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '\"').replace(/&apos;/g, \"'\")\n    .replace(/&#(\\d+);/g, (_, n) => String.fromCodePoint(Number(n)))\n    .replace(/&#x([0-9a-fA-F]+);/g, (_, n) => String.fromCodePoint(parseInt(n, 16)))\n    .replace(/&amp;/g, '&')\n    .trim();\n}\n\n// Direct children of an XML fragment: [{ tag, value }], value is a string or a nested list.\nfunction children(xml) {\n  const out = [];\n  const re = /<([A-Za-z_][\\w.-]*)(?:\\s[^>]*)?\\/>|<([A-Za-z_][\\w.-]*)(?:\\s[^>]*)?>([\\s\\S]*?)<\\/\\2>/g;\n  for (const m of xml.matchAll(re)) {\n    if (m[1]) { out.push({ tag: m[1], value: '' }); continue; }\n    const inner = m[3];\n    const nested = /^\\s*<(?!!\\[CDATA\\[)/.test(inner);\n    out.push({ tag: m[2], value: nested ? children(inner) : decode(inner) });\n  }\n  return out;\n}\n\nfunction parsePosition(xml) {\n  const pos = { additionalOffices: [], jobDescriptions: [] };\n  for (const { tag, value } of children(xml)) {\n    if (tag === 'additionalOffices') {\n      pos.additionalOffices = Array.isArray(value) ? value.map(c => c.value) : [];\n    } else if (tag === 'jobDescriptions') {\n      pos.jobDescriptions = (Array.isArray(value) ? value : []).map(section => {\n        const fields = Object.fromEntries((Array.isArray(section.value) ? section.value : []).map(f => [f.tag, f.value]));\n        return { name: fields.name ?? null, value: fields.value ?? null };\n      });\n    } else {\n      pos[tag] = value;\n    }\n  }\n  return pos;\n}\n\nfunction parseFeed(xml) {\n  if (typeof xml !== 'string' || !/<workzag-jobs[\\s>\\/]/.test(xml)) {\n    throw new Error('unexpected response: not a Personio XML feed');\n  }\n  return [...xml.matchAll(/<position(?:\\s[^>]*)?>([\\s\\S]*?)<\\/position>/g)].map(m => parsePosition(m[1]));\n}\n\nfunction errorInfo(err) {\n  if (typeof err === 'string') return { status: null, text: err };\n  const status = err.httpCode ?? err.status ?? err.statusCode ?? null;\n  return { status: status ? Number(status) : null, text: String(err.message ?? JSON.stringify(err)).slice(0, 1000) };\n}\n\nreturn $input.all().map((item, i) => {\n  const board = $('Personio boards').itemMatching(i).json;\n  const base = { snapshot_date: board.snapshot_date, ats: board.ats, slug: board.slug };\n\n  if (item.json.error) {\n    const err = errorInfo(item.json.error);\n    return { json: { ...base, ok: false, http_status: err.status, error: err.text, jobs: [] } };\n  }\n\n  let positions;\n  try {\n    positions = parseFeed(item.json.data);\n  } catch (e) {\n    return { json: { ...base, ok: false, http_status: 200, error: e.message, jobs: [] } };\n  }\n\n  const jobs = positions\n    .filter(p => p.id)\n    .map(p => {\n      const { jobDescriptions, jobDescriptionCombined, ...payload } = p;\n      const description = {};\n      if (jobDescriptions && jobDescriptions.length) description.jobDescriptions = jobDescriptions;\n      if (jobDescriptionCombined) description.jobDescriptionCombined = jobDescriptionCombined;\n      return { job_id: String(p.id), payload, description };\n    });\n  return { json: { ...base, ok: true, http_status: 200, error: null, jobs } };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        224
+      ],
+      "id": "ee6f77dd-1e9a-566a-a319-300d36faa5e1",
+      "name": "Personio board results"
+    },
+    {
+      "parameters": {
+        "jsCode": "// One row per board: HTTP status, number of postings, error text.\nreturn $input.all().map(item => ({ json: {\n  snapshot_date: item.json.snapshot_date,\n  ats: item.json.ats,\n  slug: item.json.slug,\n  http_status: item.json.http_status,\n  postings_count: item.json.ok ? item.json.jobs.length : null,\n  error: item.json.error,\n}}));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        -112
+      ],
+      "id": "79719eb1-989b-5262-bcb9-0086e00060ae",
+      "name": "Log rows"
+    },
+    {
+      "parameters": {
+        "jsCode": "// One row per posting: the API record without the long description fields.\nconst rows = [];\nfor (const item of $input.all()) {\n  for (const job of item.json.jobs) {\n    rows.push({ json: {\n      snapshot_date: item.json.snapshot_date,\n      ats: item.json.ats,\n      slug: item.json.slug,\n      job_id: job.job_id,\n      payload: JSON.stringify(job.payload),\n    }});\n  }\n}\nreturn rows;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        112
+      ],
+      "id": "9e4381f1-246e-57b2-95aa-c69c1806a4c0",
+      "name": "Snapshot rows"
+    },
+    {
+      "parameters": {
+        "jsCode": "// One row per posting with a description. PostgreSQL computes content_hash itself,\n// so the same text is skipped (ON CONFLICT) and a changed text becomes a new row.\nconst rows = [];\nfor (const item of $input.all()) {\n  for (const job of item.json.jobs) {\n    if (!Object.keys(job.description).length) continue;\n    rows.push({ json: {\n      ats: item.json.ats,\n      slug: item.json.slug,\n      job_id: job.job_id,\n      description: JSON.stringify(job.description),\n    }});\n  }\n}\nconsole.log(`texts: ${rows.length}`);\nreturn rows;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        336
+      ],
+      "id": "d78ae0bf-fc6b-5148-aef9-9d253c461b03",
+      "name": "Text rows"
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "value": "raw",
+          "mode": "list",
+          "cachedResultName": "raw"
+        },
+        "table": {
+          "__rl": true,
+          "value": "ats_board_fetch_log",
+          "mode": "list",
+          "cachedResultName": "ats_board_fetch_log"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "snapshot_date",
+              "displayName": "snapshot_date",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "ats",
+              "displayName": "ats",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "slug",
+              "displayName": "slug",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "http_status",
+              "displayName": "http_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "postings_count",
+              "displayName": "postings_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "error",
+              "displayName": "error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "fetched_at",
+              "displayName": "fetched_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "skipOnConflict": true
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1120,
+        -112
+      ],
+      "id": "a9587acb-ec48-545f-aef1-47e5d6a6d714",
+      "name": "Save fetch log",
+      "credentials": {
+        "postgres": {
+          "id": "SnnwSbbcuPmlJlfU",
+          "name": "job-market postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "value": "raw",
+          "mode": "list",
+          "cachedResultName": "raw"
+        },
+        "table": {
+          "__rl": true,
+          "value": "ats_postings_snapshot",
+          "mode": "list",
+          "cachedResultName": "ats_postings_snapshot"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "snapshot_date",
+              "displayName": "snapshot_date",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "ats",
+              "displayName": "ats",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "slug",
+              "displayName": "slug",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "job_id",
+              "displayName": "job_id",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "payload",
+              "displayName": "payload",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "object",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "fetched_at",
+              "displayName": "fetched_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "skipOnConflict": true
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1120,
+        112
+      ],
+      "id": "8f7f6a08-e7fa-51ab-9b80-5f600a273a50",
+      "name": "Save snapshot",
+      "credentials": {
+        "postgres": {
+          "id": "SnnwSbbcuPmlJlfU",
+          "name": "job-market postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "value": "raw",
+          "mode": "list",
+          "cachedResultName": "raw"
+        },
+        "table": {
+          "__rl": true,
+          "value": "ats_posting_texts",
+          "mode": "list",
+          "cachedResultName": "ats_posting_texts"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "ats",
+              "displayName": "ats",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "slug",
+              "displayName": "slug",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "job_id",
+              "displayName": "job_id",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "description",
+              "displayName": "description",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "object",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "first_seen_at",
+              "displayName": "first_seen_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "skipOnConflict": true
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1120,
+        336
+      ],
+      "id": "a65b1749-c049-59e4-9eea-4015f869d123",
+      "name": "Save texts",
+      "credentials": {
+        "postgres": {
+          "id": "SnnwSbbcuPmlJlfU",
+          "name": "job-market postgres"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "JSON boards",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Personio boards",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "JSON boards",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Personio boards",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "JSON boards": {
+      "main": [
+        [
+          {
+            "node": "Fetch JSON board",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Personio boards": {
+      "main": [
+        [
+          {
+            "node": "Fetch Personio feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch JSON board": {
+      "main": [
+        [
+          {
+            "node": "JSON board results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Personio feed": {
+      "main": [
+        [
+          {
+            "node": "Personio board results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "JSON board results": {
+      "main": [
+        [
+          {
+            "node": "Log rows",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Snapshot rows",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Text rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Personio board results": {
+      "main": [
+        [
+          {
+            "node": "Log rows",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Snapshot rows",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Text rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log rows": {
+      "main": [
+        [
+          {
+            "node": "Save fetch log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Snapshot rows": {
+      "main": [
+        [
+          {
+            "node": "Save snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Text rows": {
+      "main": [
+        [
+          {
+            "node": "Save texts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}
