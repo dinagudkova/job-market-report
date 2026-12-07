@@ -1,0 +1,23 @@
+company,ats,slug
+# One row per company career board. ats: greenhouse | ashby | personio
+# slug: the part of the career page URL that names the company:
+#   greenhouse: job-boards.greenhouse.io/<slug> or job-boards.eu.greenhouse.io/<slug>
+#               (both are read from boards-api.greenhouse.io)
+#   ashby:      jobs.ashbyhq.com/<slug>
+#   personio:   <slug>.jobs.personio.de
+# Lines starting with # are ignored.
+Eye Security,ashby,eye-security
+Almedia,ashby,almedia
+KoRo,ashby,koro
+Knowunity,ashby,knowunity
+FREENOW,greenhouse,freenow
+N26,greenhouse,n26
+SumUp,greenhouse,sumup
+Contentful,greenhouse,contentful
+smava,greenhouse,smavagmbh
+MOIA,greenhouse,moia
+Wunderflats,greenhouse,wunderflats
+Superchat,greenhouse,superchat
+Aroundhome,personio,aroundhome
+mrge,personio,mrge-group-gmbh
+denkwerk,personio,denkwerk-gmbh
