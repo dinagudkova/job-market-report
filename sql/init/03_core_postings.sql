@@ -8,6 +8,8 @@ BEGIN;
 
 CREATE SCHEMA IF NOT EXISTS core;
 
+DROP VIEW IF EXISTS core.posting_roles;   -- depends on core.postings; recreated by 04_role_rules.sql
+DROP VIEW IF EXISTS core.posting_tools;   -- depends on core.postings; recreated by 05_tool_terms.sql
 DROP VIEW IF EXISTS core.postings;
 DROP VIEW IF EXISTS core.ats_postings;
 DROP VIEW IF EXISTS core.jobboerse_postings;
