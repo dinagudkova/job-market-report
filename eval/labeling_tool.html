@@ -9,7 +9,7 @@
   :root {
     --bg: #fafaf9; --panel: #ffffff; --line: #e7e5e4; --text: #1c1917; --muted: #78716c;
     --accent: #2563eb; --ok: #15803d; --warn: #b45309;
-    --c-german: #fde68a; --c-years: #bfdbfe; --c-level: #e9d5ff; --c-work: #bbf7d0; --c-salary: #fecaca;
+    --c-german: #fde68a; --c-years: #bfdbfe; --c-level: #e9d5ff; --c-work: #bbf7d0; --c-salary: #fecaca; --c-quote: #fed7aa;
   }
   * { box-sizing: border-box; }
   body { margin: 0; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: var(--text); background: var(--bg); }
@@ -23,7 +23,7 @@
   .progress { color: var(--muted); }
   main { display: grid; grid-template-columns: 300px 1fr 360px; height: calc(100vh - 53px); }
   #list { border-right: 1px solid var(--line); overflow: auto; background: var(--panel); }
-  #list .filters { display: flex; gap: 4px; padding: 8px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); }
+  #list .filters { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); }
   #list .filters button { padding: 2px 8px; font-size: 12px; }
   #list .filters button.on { background: var(--text); color: #fff; }
   .item { padding: 6px 10px; border-bottom: 1px solid var(--line); cursor: pointer; display: grid; grid-template-columns: 34px 1fr 18px; gap: 6px; align-items: start; }
@@ -48,7 +48,18 @@
   mark { border-radius: 3px; padding: 0 1px; color: inherit; }
   mark.german { background: var(--c-german); } mark.years { background: var(--c-years); }
   mark.level { background: var(--c-level); } mark.work { background: var(--c-work); } mark.salary { background: var(--c-salary); }
+  mark.quote { background: var(--c-quote); box-shadow: inset 0 -2px 0 #ea580c; }
   mark.flash { outline: 2px solid var(--text); }
+  .sug { margin-top: 4px; padding: 4px 6px; border-left: 3px solid #ea580c; background: #fff7ed; border-radius: 4px; font-size: 12px; }
+  .sug b { font-weight: 600; }
+  .sug .q { cursor: pointer; text-decoration: underline dotted; }
+  .sug .ru { color: #57534e; }
+  .sug .warn, #sugBox .warn { color: #b91c1c; }
+  .sug button { padding: 0 6px; font-size: 12px; margin-left: 4px; }
+  .sug.same { border-left-color: var(--ok); background: #f0fdf4; }
+  #sugBox { margin: 0 0 12px; padding: 8px 10px; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 8px; font-size: 13px; }
+  #sugBox p { margin: 0 0 6px; }
+  #blindNote { margin: 0 0 12px; padding: 8px 10px; background: #f5f5f4; border-radius: 8px; font-size: 13px; }
   #form { border-left: 1px solid var(--line); overflow: auto; padding: 12px 14px; background: var(--panel); }
   fieldset { border: 0; padding: 0; margin: 0 0 12px; }
   legend { font-weight: 600; margin-bottom: 4px; }
@@ -74,6 +85,7 @@
   <h1>Разметка вакансий</h1>
   <label class="filebtn">Открыть samples/eval_sample.csv<input type="file" id="sampleFile" accept=".csv,text/csv"></label>
   <label class="filebtn" title="Только скачанный ранее labels.csv, не файл выборки">Загрузить labels.csv<input type="file" id="labelsFile" accept=".csv,text/csv"></label>
+  <label class="filebtn" title="samples/eval_suggestions.jsonl от scripts/suggest_labels.py">Загрузить подсказки<input type="file" id="sugFile" accept=".jsonl,.json,application/json"></label>
   <button id="exportBtn" class="primary">Скачать labels.csv</button>
   <span class="grow"></span>
   <span class="progress" id="progress"></span>
@@ -82,6 +94,7 @@
 <div id="empty">
   <p><b>Как начать.</b> Нажми «Открыть samples/eval_sample.csv» и выбери файл выборки. Тексты читаются только в этом браузере и никуда не отправляются.</p>
   <p>Разметка сохраняется в браузере автоматически, но это хранилище может очиститься. Поэтому время от времени нажимай <b>«Скачать labels.csv»</b> и сохраняй файл в <code>eval/labels.csv</code>. Продолжить с сохранённого файла: «Загрузить labels.csv».</p>
+  <p><b>Подсказки модели</b> (файл <code>samples/eval_suggestions.jsonl</code> от <code>scripts/suggest_labels.py</code>) подгружаются сами, если страница открыта через локальный сервер; иначе кнопка «Загрузить подсказки». Они показываются только для немецких вакансий <span class="badge test">test</span>. Английские test (фильтр «test EN») размечаешь без подсказок.</p>
   <p>Правила по каждому полю: <code>eval/labeling_guide.md</code>. Сначала размечаются 30 вакансий <span class="badge dev">dev</span>, они идут первыми.</p>
   <p class="status" id="storageStatus"></p>
 </div>
@@ -92,6 +105,8 @@
       <button data-f="all" class="on">все</button>
       <button data-f="dev">dev</button>
       <button data-f="test">test</button>
+      <button data-f="test_en" title="Без подсказок: по ним меряем, насколько модели можно доверять">test EN</button>
+      <button data-f="test_de" title="С подсказками модели">test DE</button>
       <button data-f="todo">не готовы</button>
     </div>
     <div id="items"></div>
@@ -105,19 +120,21 @@
   </section>
 
   <aside id="form">
+    <div id="blindNote" class="hidden">Эту вакансию размечаешь <b>сама, без подсказок</b>: по таким вакансиям мы проверяем, насколько модели можно доверять.</div>
+    <div id="sugBox" class="hidden"></div>
     <fieldset id="f_german_requirement"><legend>Немецкий: требование</legend><div class="opts"></div>
       <div class="hint">«von Vorteil», «is a plus» → nice_to_have. Нет ни слова → not_mentioned</div></fieldset>
     <fieldset id="f_german_level"><legend>Немецкий: уровень</legend><div class="opts"></div>
       <div class="hint">fließend, verhandlungssicher, fluent → C1-C2; уровень не назван → not_specified</div></fieldset>
-    <fieldset><legend>Опыт, минимум лет</legend>
+    <fieldset id="f_experience"><legend>Опыт, минимум лет</legend>
       <input type="number" id="experience_years_min" min="0" max="30" step="1" placeholder="пусто, если числа нет">
       <div class="hint">«3+», «mindestens 3» → 3; «3–5» → 3; «mehrjährig» → пусто. «Sabbatical after 3 years» — не опыт</div></fieldset>
     <fieldset id="f_seniority"><legend>Сеньорность</legend><div class="opts"></div>
-      <div class="hint">По названию; «(Senior)» в скобках → mid; lead = выше senior: Lead, Staff, Principal, Architect, Head, Teamleitung; по годам опыта не выводить</div></fieldset>
+      <div class="hint">По названию; «(Senior)» в скобках → mid, если текст прямо не называет уровень; «all seniorities» → not_specified; lead = выше senior: Lead, Staff, Principal, Architect, Head, Teamleitung; по годам опыта не выводить</div></fieldset>
     <fieldset id="f_workplace"><legend>Формат работы</legend><div class="opts"></div>
-      <div class="hint">«Homeoffice möglich», «bis zu 60 % mobil» → hybrid; «100 % Homeoffice» → remote</div></fieldset>
+      <div class="hint">«Homeoffice möglich», «bis zu 60 % mobil», «in person when it matters» → hybrid; «100 % Homeoffice» → remote; «office first» → onsite</div></fieldset>
     <fieldset id="f_remote_region"><legend>Remote откуда</legend><div class="opts"></div></fieldset>
-    <fieldset><legend>Зарплата, €</legend>
+    <fieldset id="f_salary"><legend>Зарплата, €</legend>
       <div class="row">
         <input type="number" id="salary_min" min="0" step="1" placeholder="min">
         <input type="number" id="salary_max" min="0" step="1" placeholder="max">
@@ -149,7 +166,21 @@ const FIELDS = {
   salary_period: ["year", "month", "hour"],
 };
 const LABEL_COLUMNS = ["posting_key", "split", "german_requirement", "german_level", "experience_years_min",
-  "seniority", "workplace", "remote_region", "salary_min", "salary_max", "salary_period", "comment", "labeled_at"];
+  "seniority", "workplace", "remote_region", "salary_min", "salary_max", "salary_period", "comment", "labeled_at",
+  "label_source", "changed_fields"];
+// Fields compared with the model suggestion (changed_fields lists the ones the reviewer changed)
+const VALUE_FIELDS = ["german_requirement", "german_level", "experience_years_min", "seniority", "workplace",
+  "remote_region", "salary_min", "salary_max", "salary_period"];
+// Where each suggestion is shown in the form, and which label fields it fills
+const SUG_TARGETS = [
+  { key: "german_requirement", box: "f_german_requirement", fields: ["german_requirement"] },
+  { key: "german_level", box: "f_german_level", fields: ["german_level"] },
+  { key: "experience_years_min", box: "f_experience", fields: ["experience_years_min"] },
+  { key: "seniority", box: "f_seniority", fields: ["seniority"] },
+  { key: "workplace", box: "f_workplace", fields: ["workplace"] },
+  { key: "remote_region", box: "f_remote_region", fields: ["remote_region"] },
+  { key: "salary", box: "f_salary", fields: ["salary_min", "salary_max", "salary_period"] },
+];
 const SAMPLE_REQUIRED = ["pick_order", "split", "posting_key", "title", "description_text"];
 const STORAGE_KEY = "job-market-report:labels:v1";
 
@@ -229,6 +260,11 @@ let sample = [];             // rows of eval_sample.csv, in pick order
 let labels = {};             // posting_key -> label object (+ done flag)
 let current = 0;             // index in sample
 let filter = "all";
+let suggestions = {};        // posting_key -> record of samples/eval_suggestions.jsonl
+// Suggestions are shown only for German test postings. English test postings are labeled blind:
+// they measure how far the model can be trusted. Dev postings were labeled before suggestions existed.
+function hintsAllowed(r) { return r.split === "test" && r.text_language === "de"; }
+function sugFor(r) { return hintsAllowed(r) ? suggestions[r.posting_key] : undefined; }
 let storageOk = true;
 
 function loadStorage() {
@@ -270,13 +306,15 @@ function renderList() {
     const st = status(r.posting_key);
     if (filter === "dev" && r.split !== "dev") return;
     if (filter === "test" && r.split !== "test") return;
+    if (filter === "test_en" && !(r.split === "test" && r.text_language === "en")) return;
+    if (filter === "test_de" && !(r.split === "test" && r.text_language === "de")) return;
     if (filter === "todo" && st === "done") return;
     const div = document.createElement("div");
     div.className = "item" + (idx === current ? " active" : "");
     div.innerHTML = `<span class="n"></span><span><div class="t"></div><div class="s"></div></span><span class="dot ${st}"></span>`;
     div.querySelector(".n").textContent = r.pick_order;
     div.querySelector(".t").textContent = r.title;
-    div.querySelector(".s").textContent = `${r.split} · ${r.company || r.source}`;
+    div.querySelector(".s").textContent = `${r.split} ${r.text_language || ""} · ${r.company || r.source}` + (sugFor(r) ? " · подсказка" : "");
     div.addEventListener("click", () => go(idx));
     box.append(div);
   });
@@ -285,12 +323,28 @@ function renderList() {
   $("progress").textContent = `dev ${cnt("dev")}/${tot("dev")} · test ${cnt("test")}/${tot("test")}`;
 }
 
-function highlight(text) {
-  const ranges = [];
+// Finds a model quote in the text; spaces and line breaks may differ, case is ignored
+function findQuote(text, quote) {
+  const q = (quote || "").trim();
+  if (!q) return null;
+  const pattern = q.split(/\s+/).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+");
+  const m = new RegExp(pattern, "iu").exec(text);
+  return m ? { s: m.index, e: m.index + m[0].length } : null;
+}
+
+function highlight(text, quotes = []) {
+  const quoteRanges = [];
+  for (const q of quotes) {
+    const hit = findQuote(text, q.quote);
+    if (hit) quoteRanges.push({ ...hit, cls: "quote", field: q.key });
+  }
+  const ranges = [...quoteRanges];
   for (const m of MARKERS) {
     m.re.lastIndex = 0;
     for (const hit of text.matchAll(m.re)) {
-      if (hit[0].length) ranges.push({ s: hit.index, e: hit.index + hit[0].length, cls: m.cls });
+      const s = hit.index, e = hit.index + hit[0].length;
+      // model quotes win over marker words
+      if (hit[0].length && !quoteRanges.some(q => s < q.e && e > q.s)) ranges.push({ s, e, cls: m.cls });
     }
   }
   ranges.sort((a, b) => a.s - b.s || b.e - a.e);
@@ -299,6 +353,7 @@ function highlight(text) {
     if (r.s < pos) continue;                       // overlapping match: keep the first
     if (r.s > pos) frag.append(document.createTextNode(text.slice(pos, r.s)));
     const mk = document.createElement("mark"); mk.className = r.cls; mk.textContent = text.slice(r.s, r.e);
+    if (r.field) mk.dataset.field = r.field;
     frag.append(mk); pos = r.e; counts[r.cls] = (counts[r.cls] || 0) + 1;
   }
   frag.append(document.createTextNode(text.slice(pos)));
@@ -312,10 +367,13 @@ function renderDoc() {
   const b = document.createElement("span"); b.className = "badge " + r.split; b.textContent = r.split;
   meta.append(b, document.createTextNode(`№ ${r.pick_order} · ${r.company} · ${r.source} · ${r.role_family || ""} · ${r.location_raw || ""} · `));
   if (r.url) { const a = document.createElement("a"); a.href = r.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = "открыть вакансию"; meta.append(a); }
-  const { frag, counts } = highlight(r.description_text);
+  const sug = sugFor(r);
+  const quotes = sug ? SUG_TARGETS.map(t => ({ key: t.key, quote: sug.answer[t.key].quote })) : [];
+  const { frag, counts } = highlight(r.description_text, quotes);
   $("text").innerHTML = ""; $("text").append(frag);
   const chips = $("chips"); chips.innerHTML = "";
-  for (const m of MARKERS) {
+  const chipDefs = quotes.length ? [{ cls: "quote", name: "цитаты модели" }, ...MARKERS] : MARKERS;
+  for (const m of chipDefs) {
     const c = document.createElement("span"); c.className = "chip";
     c.innerHTML = `<i style="background:var(--c-${m.cls})"></i>`;
     c.append(document.createTextNode(`${m.name}: ${counts[m.cls] || 0}`));
@@ -340,6 +398,79 @@ function renderForm() {
   for (const id of ["experience_years_min", "salary_min", "salary_max", "comment"]) $(id).value = l[id] ?? "";
   $("errors").textContent = "";
   syncDisabled();
+  renderSuggestions();
+}
+
+function sugValue(sug, t) {
+  return t.key === "salary"
+    ? [sug.labels.salary_min || "—", sug.labels.salary_max || "—", sug.labels.salary_period].filter(Boolean).join(" / ")
+    : (sug.labels[t.key] || "пусто");
+}
+
+function renderSuggestions() {
+  document.querySelectorAll(".sug").forEach(x => x.remove());
+  const r = sample[current]; const sug = sugFor(r);
+  $("blindNote").classList.toggle("hidden", !(r.split === "test" && r.text_language === "en"));
+  const box = $("sugBox");
+  if (!sug) {
+    box.classList.add("hidden"); box.innerHTML = "";
+    if (hintsAllowed(r) && Object.keys(suggestions).length === 0) {
+      box.classList.remove("hidden");
+      box.textContent = "Подсказки не загружены: нажми «Загрузить подсказки» и выбери samples/eval_suggestions.jsonl.";
+    } else if (hintsAllowed(r)) {
+      box.classList.remove("hidden");
+      box.textContent = "Для этой вакансии подсказки нет: размечай сама или запусти scripts/suggest_labels.py ещё раз.";
+    }
+    return;
+  }
+  box.classList.remove("hidden"); box.innerHTML = "";
+  const add = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; box.append(e); return e; };
+  add("p", "Подсказка модели (" + sug.model + "). Проверь каждое поле по цитате: оранжевым она выделена в тексте.").style.fontWeight = "600";
+  if (sug.answer.summary_ru) add("p", sug.answer.summary_ru);
+  if (sug.answer.comment_ru) add("p", "Сомнения модели: " + sug.answer.comment_ru);
+  for (const p of sug.problems || []) add("p", "⚠ " + p, "warn");
+  const all = document.createElement("button"); all.textContent = "Взять все подсказки в форму";
+  all.addEventListener("click", () => applySuggestion(SUG_TARGETS)); box.append(all);
+
+  const l = readForm();
+  for (const t of SUG_TARGETS) {
+    const a = sug.answer[t.key];
+    const div = document.createElement("div"); div.className = "sug";
+    const same = t.fields.every(f => (normalise(l)[f] || "") === (sug.labels[f] || ""));
+    if (same && t.fields.some(f => l[f] !== "") ) div.classList.add("same");
+    const b = document.createElement("b"); b.textContent = "Модель: " + sugValue(sug, t); div.append(b);
+    const take = document.createElement("button"); take.textContent = "взять"; take.title = "Подставить это значение в форму";
+    take.addEventListener("click", () => applySuggestion([t])); div.append(take);
+    if (a.quote) {
+      const found = findQuote(r.description_text, a.quote);
+      const inTitle = !found && findQuote(r.title, a.quote);
+      const q = document.createElement("div"); q.className = found ? "q" : inTitle ? "" : "q warn";
+      q.textContent = "«" + a.quote + "»" + (found ? "" : inTitle ? " (из названия)" : " — этой цитаты нет в тексте, проверь внимательно");
+      if (found) q.addEventListener("click", () => flashQuote(t.key));
+      div.append(q);
+      if (a.quote_ru) { const ru = document.createElement("div"); ru.className = "ru"; ru.textContent = "→ " + a.quote_ru; div.append(ru); }
+    } else {
+      const q = document.createElement("div"); q.className = "ru"; q.textContent = "без цитаты: модель не нашла об этом ничего в тексте"; div.append(q);
+    }
+    $(t.box).append(div);
+  }
+}
+
+function flashQuote(key) {
+  const mk = $("text").querySelector(`mark.quote[data-field="${key}"]`);
+  if (!mk) return;
+  document.querySelectorAll("mark.flash").forEach(x => x.classList.remove("flash"));
+  mk.classList.add("flash"); mk.scrollIntoView({ block: "center", behavior: "smooth" });
+}
+
+function applySuggestion(targets) {
+  const sug = sugFor(sample[current]); if (!sug) return;
+  for (const t of targets) for (const f of t.fields) {
+    const v = sug.labels[f] || "";
+    if (FIELDS[f]) document.querySelectorAll(`input[name=${f}]`).forEach(inp => { inp.checked = inp.value === v; });
+    else $(f).value = v;
+  }
+  onFormChange(); renderSuggestions();
 }
 
 function readForm() {
@@ -363,6 +494,7 @@ function onFormChange() {
   const prev = labels[key] || {};
   labels[key] = { ...readForm(), done: false, labeled_at: prev.labeled_at || "" };
   saveStorage(); renderList();
+  if (sugFor(sample[current])) renderSuggestions();
 }
 
 function go(idx) {
@@ -375,7 +507,11 @@ function markDone() {
   const l = normalise(readForm());
   const errs = validate(l);
   if (errs.length) { $("errors").textContent = errs.join(". "); return; }
-  labels[sample[current].posting_key] = { ...l, done: true, labeled_at: new Date().toISOString() };
+  const sug = sugFor(sample[current]);
+  const provenance = sug
+    ? { label_source: "model_checked", changed_fields: VALUE_FIELDS.filter(f => (l[f] || "") !== (sug.labels[f] || "")).join(" ") }
+    : { label_source: "human", changed_fields: "" };
+  labels[sample[current].posting_key] = { ...l, ...provenance, done: true, labeled_at: new Date().toISOString() };
   saveStorage();
   // next posting that is not done yet, in pick order
   let next = sample.findIndex((r, i) => i > current && status(r.posting_key) !== "done");
@@ -389,7 +525,8 @@ function exportLabels() {
   const keys = new Set(sample.map(r => r.posting_key));
   const order = sample.length ? sample.map(r => r.posting_key) : Object.keys(labels);
   const rows = order.filter(k => labels[k] && labels[k].done && (!sample.length || keys.has(k)))
-    .map(k => ({ posting_key: k, split: (sample.find(r => r.posting_key === k) || {}).split || labels[k].split || "", ...normalise(labels[k]) }));
+    .map(k => ({ posting_key: k, split: (sample.find(r => r.posting_key === k) || {}).split || labels[k].split || "", ...normalise(labels[k]),
+      label_source: labels[k].label_source || "human" }));
   const blob = new Blob([toCSV(rows, LABEL_COLUMNS)], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "labels.csv";
   document.body.append(a); a.click(); a.remove();
@@ -410,11 +547,35 @@ function importLabels(text) {
   for (const r of rows) {
     const l = {}; for (const c of LABEL_COLUMNS) if (c !== "posting_key") l[c] = r[c] ?? "";
     if (validate(l).length) { skipped++; continue; }   // never overwrite with an incomplete row
+    if (!("label_source" in r) || !l.label_source) l.label_source = "human";
     labels[r.posting_key] = { ...l, done: true }; loaded++;
   }
   saveStorage(); if (sample.length) { renderList(); renderForm(); }
   alert(`Загружено готовых: ${loaded}` + (skipped ? `, пропущено неполных строк: ${skipped}` : "") +
         (sample.length ? "" : ".\n\nТеперь открой samples/eval_sample.csv левой кнопкой."));
+}
+
+function loadSuggestions(text, quiet) {
+  const map = {}; let bad = 0;
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const rec = JSON.parse(line);
+      if (rec.posting_key && rec.labels && rec.answer) map[rec.posting_key] = rec; else bad++;
+    } catch (err) { bad++; }
+  }
+  if (!Object.keys(map).length) { if (!quiet) alert("В файле нет подсказок. Нужен samples/eval_suggestions.jsonl"); return; }
+  suggestions = map;
+  const shown = sample.filter(r => sugFor(r)).length;
+  $("saveStatus").textContent = `Подсказки загружены: ${Object.keys(map).length}, из них показываются для test DE: ${shown}` + (bad ? `, нечитаемых строк: ${bad}` : "");
+  if (sample.length) { renderList(); renderDoc(); renderForm(); }
+}
+
+// When the page is served from the repository root (see README), the suggestions load by themselves
+function tryFetchSuggestions() {
+  if (location.protocol === "file:") return;
+  fetch("../samples/eval_suggestions.jsonl", { cache: "no-store" })
+    .then(r => r.ok ? r.text() : "").then(t => { if (t) loadSuggestions(t, true); }).catch(() => {});
 }
 
 function loadSample(text) {
@@ -425,6 +586,7 @@ function loadSample(text) {
   $("empty").classList.add("hidden"); $("app").classList.remove("hidden");
   const first = sample.findIndex(r => status(r.posting_key) !== "done");
   go(first === -1 ? 0 : first);
+  if (!Object.keys(suggestions).length) tryFetchSuggestions();
 }
 
 // ---------- Wiring ----------
@@ -435,6 +597,7 @@ $("storageStatus").textContent = storageOk
   : "Браузер не даёт сохранять в своё хранилище: открывай страницу через локальный сервер (см. README) и скачивай labels.csv почаще.";
 $("sampleFile").addEventListener("change", e => { const f = e.target.files[0]; if (f) f.text().then(loadSample); e.target.value = ""; });
 $("labelsFile").addEventListener("change", e => { const f = e.target.files[0]; if (f) f.text().then(importLabels); e.target.value = ""; });
+$("sugFile").addEventListener("change", e => { const f = e.target.files[0]; if (f) f.text().then(t => loadSuggestions(t, false)); e.target.value = ""; });
 $("exportBtn").addEventListener("click", exportLabels);
 $("doneBtn").addEventListener("click", markDone);
 $("prevBtn").addEventListener("click", () => go(current - 1));

@@ -21,7 +21,7 @@ for the final score, so the prompt is never tuned on it.
    - "in der Cloud, on premise oder hybrid" → hybrid infrastructure, not work format
 4. **If the text contradicts itself, take the more specific statement** ("C1" beats "gute Deutschkenntnisse").
 5. **If the text gives a range of levels, take the lower one**: "native or near native" → `C1-C2`,
-   "(Senior)" in brackets → `mid`, "3-5 years" → `3`.
+   "(Senior)" in brackets → `mid` (unless the text names the level plainly, see seniority), "3-5 years" → `3`.
 6. **If you are unsure, still choose and write why in `comment`.** Comments help fix this guide.
 
 ## Fields
@@ -30,7 +30,7 @@ for the final score, so the prompt is never tuned on it.
 | Value | When | Examples |
 |---|---|---|
 | `required` | German is a requirement | "sehr gute Deutschkenntnisse", "Du beherrschst Deutsch verhandlungssicher", "fluency in German and English", "w/ German" in the title |
-| `nice_to_have` | German is a plus | "German is a plus", "Deutschkenntnisse von Vorteil", "wünschenswert", "ideally" |
+| `nice_to_have` | German is a plus | "German is a plus", "Deutschkenntnisse von Vorteil", "wünschenswert", "ideally"; German as one of several languages to choose from ("Dutch and/or German required") |
 | `not_mentioned` | no statement about German | also for ads written in German that never mention the language |
 
 ### german_level
@@ -62,17 +62,17 @@ From the title first; from the text only if the title has no level and the text 
 |---|---|
 | `intern_student` | Werkstudent, Working Student, Intern, Praktikum, Trainee, Doktorand, thesis |
 | `junior` | Junior, Entry level, Berufseinsteiger |
-| `mid` | Mid-level, Professional, "(Senior)" in brackets (open to mid and senior: label the lower) |
+| `mid` | Mid-level, Professional, "(Senior)" in brackets (open to mid and senior: label the lower), unless the text names the level plainly ("Business Analyst (Senior)" + "As a Senior Business Analyst" → `senior`) |
 | `senior` | Senior, Expert / Experte |
 | `lead` | above senior, people lead or individual contributor: Lead, Staff, Principal, Architect, Head of, Teamleitung, Director (added 07.12 after the dev labels: Architect and Staff go here) |
-| `not_specified` | no level in title or text; do **not** derive it from the years of experience |
+| `not_specified` | no level in title or text; several levels at once ("all seniorities", "all levels"); do **not** derive it from the years of experience |
 
 ### workplace
 | Value | When | Examples |
 |---|---|---|
 | `remote` | fully remote, office optional | "100 % im Homeoffice", "fully remote", "EU Remote Working" |
-| `hybrid` | part office, part home | "hybrid work model", "bis zu 60 % mobiles Arbeiten", "Homeoffice möglich", "#LI-Hybrid" |
-| `onsite` | office only | "vor Ort", "on-site", "Präsenz", "no remote" |
+| `hybrid` | part office, part home | "hybrid work model", "bis zu 60 % mobiles Arbeiten", "Homeoffice möglich", "#LI-Hybrid", "work remotely, in person when it matters", "flexible Arbeitsorte", "work flexibly and remotely" + offices |
+| `onsite` | office only or mainly | "vor Ort", "on-site", "Präsenz", "no remote", "office first" / "office-first setup" when no home days are named |
 | `not_specified` | nothing about it | |
 
 ### remote_region
@@ -89,6 +89,10 @@ Numbers in euros as written, without thousands separators; `salary_period` is `y
 - tariff without numbers ("Entgeltgruppe K des Tarifvertrages", "TV-L E13") → all empty, note it in `comment`
 - "competitive compensation", "marktgerechtes Gehalt" → all empty
 - not in euros → fill in the numbers and write the currency in `comment`
+
+Clarified on 07.12 after comparing the hand labels with the model suggestions: "office first",
+"in person when it matters", "flexible Arbeitsorte", "(Senior)" with a plain level in the text,
+"all seniorities", "Dutch and/or German".
 
 ### comment
 Free text: doubts, contradictions, anything the rules above do not cover.
