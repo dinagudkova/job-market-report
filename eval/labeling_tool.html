@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Разметка вакансий: эталон для оценки ИИ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #fafaf9; --panel: #ffffff; --line: #e7e5e4; --text: #1c1917; --muted: #78716c;
+    --accent: #2563eb; --ok: #15803d; --warn: #b45309;
+    --c-german: #fde68a; --c-years: #bfdbfe; --c-level: #e9d5ff; --c-work: #bbf7d0; --c-salary: #fecaca;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: var(--text); background: var(--bg); }
+  header { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 15px; margin: 0 12px 0 0; }
+  header .grow { flex: 1; }
+  button, .filebtn { font: inherit; padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  .filebtn input { display: none; }
+  .progress { color: var(--muted); }
+  main { display: grid; grid-template-columns: 300px 1fr 360px; height: calc(100vh - 53px); }
+  #list { border-right: 1px solid var(--line); overflow: auto; background: var(--panel); }
+  #list .filters { display: flex; gap: 4px; padding: 8px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); }
+  #list .filters button { padding: 2px 8px; font-size: 12px; }
+  #list .filters button.on { background: var(--text); color: #fff; }
+  .item { padding: 6px 10px; border-bottom: 1px solid var(--line); cursor: pointer; display: grid; grid-template-columns: 34px 1fr 18px; gap: 6px; align-items: start; }
+  .item:hover { background: #f5f5f4; }
+  .item.active { background: #eff6ff; }
+  .item .n { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .item > span:nth-child(2) { min-width: 0; }
+  .item .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .s { font-size: 11px; color: var(--muted); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; border: 1px solid var(--line); }
+  .dot.draft { background: #fde68a; border-color: #f59e0b; }
+  .dot.done { background: #4ade80; border-color: var(--ok); }
+  #doc { overflow: auto; padding: 16px 24px; }
+  #doc .meta { color: var(--muted); margin-bottom: 8px; }
+  #doc h2 { margin: 0 0 4px; font-size: 18px; }
+  .badge { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: 12px; background: #e7e5e4; margin-right: 4px; }
+  .badge.dev { background: #dbeafe; } .badge.test { background: #fee2e2; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; }
+  .chip { font-size: 12px; padding: 2px 8px; border-radius: 10px; border: 1px solid var(--line); cursor: pointer; background: #fff; }
+  .chip i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  #text { white-space: pre-wrap; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; max-width: 900px; }
+  mark { border-radius: 3px; padding: 0 1px; color: inherit; }
+  mark.german { background: var(--c-german); } mark.years { background: var(--c-years); }
+  mark.level { background: var(--c-level); } mark.work { background: var(--c-work); } mark.salary { background: var(--c-salary); }
+  mark.flash { outline: 2px solid var(--text); }
+  #form { border-left: 1px solid var(--line); overflow: auto; padding: 12px 14px; background: var(--panel); }
+  fieldset { border: 0; padding: 0; margin: 0 0 12px; }
+  legend { font-weight: 600; margin-bottom: 4px; }
+  .opts { display: flex; flex-wrap: wrap; gap: 4px; }
+  .opts label { border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; cursor: pointer; font-size: 13px; user-select: none; }
+  .opts input { display: none; }
+  .opts input:checked + span { font-weight: 600; }
+  .opts label:has(input:checked) { background: var(--text); color: #fff; border-color: var(--text); }
+  fieldset:disabled { opacity: .35; }
+  input[type=number], textarea { font: inherit; width: 100%; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  #errors { color: #b91c1c; font-size: 13px; min-height: 1em; margin: 6px 0; }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  #empty { padding: 40px; max-width: 720px; }
+  #empty code { background: #f5f5f4; padding: 1px 4px; border-radius: 4px; }
+  .status { font-size: 12px; color: var(--muted); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Разметка вакансий</h1>
+  <label class="filebtn">Открыть samples/eval_sample.csv<input type="file" id="sampleFile" accept=".csv,text/csv"></label>
+  <label class="filebtn" title="Только скачанный ранее labels.csv, не файл выборки">Загрузить labels.csv<input type="file" id="labelsFile" accept=".csv,text/csv"></label>
+  <button id="exportBtn" class="primary">Скачать labels.csv</button>
+  <span class="grow"></span>
+  <span class="progress" id="progress"></span>
+</header>
+
+<div id="empty">
+  <p><b>Как начать.</b> Нажми «Открыть samples/eval_sample.csv» и выбери файл выборки. Тексты читаются только в этом браузере и никуда не отправляются.</p>
+  <p>Разметка сохраняется в браузере автоматически, но это хранилище может очиститься. Поэтому время от времени нажимай <b>«Скачать labels.csv»</b> и сохраняй файл в <code>eval/labels.csv</code>. Продолжить с сохранённого файла: «Загрузить labels.csv».</p>
+  <p>Правила по каждому полю: <code>eval/labeling_guide.md</code>. Сначала размечаются 30 вакансий <span class="badge dev">dev</span>, они идут первыми.</p>
+  <p class="status" id="storageStatus"></p>
+</div>
+
+<main id="app" class="hidden">
+  <nav id="list">
+    <div class="filters">
+      <button data-f="all" class="on">все</button>
+      <button data-f="dev">dev</button>
+      <button data-f="test">test</button>
+      <button data-f="todo">не готовы</button>
+    </div>
+    <div id="items"></div>
+  </nav>
+
+  <section id="doc">
+    <h2 id="title"></h2>
+    <div class="meta" id="meta"></div>
+    <div class="chips" id="chips"></div>
+    <div id="text"></div>
+  </section>
+
+  <aside id="form">
+    <fieldset id="f_german_requirement"><legend>Немецкий: требование</legend><div class="opts"></div>
+      <div class="hint">«von Vorteil», «is a plus» → nice_to_have. Нет ни слова → not_mentioned</div></fieldset>
+    <fieldset id="f_german_level"><legend>Немецкий: уровень</legend><div class="opts"></div>
+      <div class="hint">fließend, verhandlungssicher, fluent → C1-C2; уровень не назван → not_specified</div></fieldset>
+    <fieldset><legend>Опыт, минимум лет</legend>
+      <input type="number" id="experience_years_min" min="0" max="30" step="1" placeholder="пусто, если числа нет">
+      <div class="hint">«3+», «mindestens 3» → 3; «3–5» → 3; «mehrjährig» → пусто. «Sabbatical after 3 years» — не опыт</div></fieldset>
+    <fieldset id="f_seniority"><legend>Сеньорность</legend><div class="opts"></div>
+      <div class="hint">По названию; «(Senior)» в скобках → mid; lead = выше senior: Lead, Staff, Principal, Architect, Head, Teamleitung; по годам опыта не выводить</div></fieldset>
+    <fieldset id="f_workplace"><legend>Формат работы</legend><div class="opts"></div>
+      <div class="hint">«Homeoffice möglich», «bis zu 60 % mobil» → hybrid; «100 % Homeoffice» → remote</div></fieldset>
+    <fieldset id="f_remote_region"><legend>Remote откуда</legend><div class="opts"></div></fieldset>
+    <fieldset><legend>Зарплата, €</legend>
+      <div class="row">
+        <input type="number" id="salary_min" min="0" step="1" placeholder="min">
+        <input type="number" id="salary_max" min="0" step="1" placeholder="max">
+      </div>
+      <div class="opts" id="f_salary_period" style="margin-top:4px"></div>
+      <div class="hint">Без разделителей тысяч. «L&amp;D budget €2000», тариф без чисел, «competitive» → пусто</div></fieldset>
+    <fieldset><legend>Комментарий</legend>
+      <textarea id="comment" rows="3" placeholder="сомнения, тариф, валюта не евро…"></textarea></fieldset>
+    <div id="errors"></div>
+    <div class="actions">
+      <button id="prevBtn">← назад</button>
+      <button id="doneBtn" class="primary" title="Cmd+Enter">Готово → следующая</button>
+      <button id="clearBtn">очистить</button>
+    </div>
+    <p class="status" id="saveStatus"></p>
+  </aside>
+</main>
+
+<script>
+"use strict";
+
+// ---------- Field definitions (must match eval/labeling_guide.md) ----------
+const FIELDS = {
+  german_requirement: ["required", "nice_to_have", "not_mentioned"],
+  german_level: ["A1-A2", "B1-B2", "C1-C2", "native", "not_specified"],
+  seniority: ["intern_student", "junior", "mid", "senior", "lead", "not_specified"],
+  workplace: ["onsite", "hybrid", "remote", "not_specified"],
+  remote_region: ["germany", "eu", "worldwide", "other", "not_specified"],
+  salary_period: ["year", "month", "hour"],
+};
+const LABEL_COLUMNS = ["posting_key", "split", "german_requirement", "german_level", "experience_years_min",
+  "seniority", "workplace", "remote_region", "salary_min", "salary_max", "salary_period", "comment", "labeled_at"];
+const SAMPLE_REQUIRED = ["pick_order", "split", "posting_key", "title", "description_text"];
+const STORAGE_KEY = "job-market-report:labels:v1";
+
+// ---------- Marker words (helpers only: they highlight, they do not answer) ----------
+const MARKERS = [
+  { cls: "german", name: "немецкий", re: /\b(?:deutsch(?!land)[a-zäöüß]*|german)\b/giu },
+  { cls: "years", name: "опыт", re: /\d+\s*\+?\s*(?:[-–]\s*\d+\s*)?(?:jahre?n?|years?|yrs)\b|mehrjährig[a-zäöüß]*|langjährig[a-zäöüß]*|several years|berufserfahrung|years of experience/giu },
+  { cls: "level", name: "уровень", re: /\b(?:junior|senior|lead|staff|principal|architect|head of|teamleit[a-zäöüß]*|werkstudent[a-zäöüß]*|working student|intern(?:ship)?|praktik[a-zäöüß]*|trainee|berufseinsteiger[a-zäöüß]*|entry[- ]level|mid[- ]level)\b/giu },
+  { cls: "work", name: "формат", re: /\b(?:remote|hybrid|home[- ]?office|mobile[sn]? arbeit[a-zäöüß]*|mobil arbeiten|vor ort|on[- ]?site|präsenz[a-zäöüß]*|büro|office[- ]first|in[- ]office|in the office)\b/giu },
+  { cls: "salary", name: "зарплата", re: /€|\beur\b|\b\d{2,3}\s?k\b|gehalt[a-zäöüß]*|salary|vergütung|brutto[a-zäöüß]*|compensation|tarif[a-zäöüß]*|\btv-?l\b|\btvöd\b|entgeltgruppe/giu },
+];
+
+// ---------- CSV ----------
+function parseCSV(text) {
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
+  const rows = []; let row = []; let field = ""; let i = 0; let quoted = false;
+  while (i < text.length) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '"') {
+        if (text[i + 1] === '"') { field += '"'; i += 2; continue; }
+        quoted = false; i++; continue;
+      }
+      field += c; i++; continue;
+    }
+    if (c === '"') { quoted = true; i++; continue; }
+    if (c === ",") { row.push(field); field = ""; i++; continue; }
+    if (c === "\r") { i++; continue; }
+    if (c === "\n") { row.push(field); rows.push(row); row = []; field = ""; i++; continue; }
+    field += c; i++;
+  }
+  if (field !== "" || row.length) { row.push(field); rows.push(row); }
+  if (!rows.length) return [];
+  const head = rows[0];
+  return rows.slice(1).filter(r => r.length > 1 || r[0] !== "").map(r => Object.fromEntries(head.map((h, k) => [h, r[k] ?? ""])));
+}
+function csvCell(v) {
+  const s = v === null || v === undefined ? "" : String(v);
+  return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function toCSV(rows, cols) {
+  return [cols.join(","), ...rows.map(r => cols.map(c => csvCell(r[c])).join(","))].join("\n") + "\n";
+}
+
+// ---------- Validation ----------
+function intOrNull(v, name, errors, max) {
+  if (v === "" || v === null || v === undefined) return null;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 0 || (max !== undefined && n > max)) { errors.push(`${name}: целое число от 0${max !== undefined ? " до " + max : ""}`); return null; }
+  return n;
+}
+function validate(l) {
+  const e = [];
+  if (!l.german_requirement) e.push("Выбери требование по немецкому");
+  if (l.german_requirement && l.german_requirement !== "not_mentioned" && !l.german_level) e.push("Выбери уровень немецкого (или not_specified)");
+  if (!l.seniority) e.push("Выбери сеньорность");
+  if (!l.workplace) e.push("Выбери формат работы");
+  if (l.workplace === "remote" && !l.remote_region) e.push("Выбери, откуда remote (или not_specified)");
+  intOrNull(l.experience_years_min, "Опыт", e, 30);
+  const mn = intOrNull(l.salary_min, "Зарплата min", e);
+  const mx = intOrNull(l.salary_max, "Зарплата max", e);
+  if ((mn !== null || mx !== null) && !l.salary_period) e.push("Выбери период зарплаты");
+  if (mn !== null && mx !== null && mn > mx) e.push("Зарплата: min больше max");
+  return e;
+}
+// Values that do not apply are cleared, so the export never contradicts itself
+function normalise(l) {
+  const o = { ...l };
+  if (o.german_requirement === "not_mentioned") o.german_level = "";
+  if (o.workplace !== "remote") o.remote_region = "";
+  if (o.salary_min === "" && o.salary_max === "") o.salary_period = "";
+  return o;
+}
+
+// ---------- State ----------
+let sample = [];             // rows of eval_sample.csv, in pick order
+let labels = {};             // posting_key -> label object (+ done flag)
+let current = 0;             // index in sample
+let filter = "all";
+let storageOk = true;
+
+function loadStorage() {
+  try { labels = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"); }
+  catch (err) { storageOk = false; labels = {}; }
+}
+function saveStorage() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(labels)); storageOk = true; }
+  catch (err) { storageOk = false; }
+  document.getElementById("saveStatus").textContent = storageOk
+    ? "Сохранено в браузере " + new Date().toLocaleTimeString()
+    : "Браузер не даёт сохранять: скачивай labels.csv почаще";
+}
+
+// ---------- Rendering ----------
+const $ = id => document.getElementById(id);
+
+function buildOptions() {
+  for (const [field, values] of Object.entries(FIELDS)) {
+    const box = field === "salary_period" ? $("f_salary_period") : $("f_" + field).querySelector(".opts");
+    box.innerHTML = "";
+    for (const v of values) {
+      const lab = document.createElement("label");
+      const inp = document.createElement("input");
+      inp.type = "radio"; inp.name = field; inp.value = v;
+      inp.addEventListener("change", onFormChange);
+      const span = document.createElement("span"); span.textContent = v;
+      lab.append(inp, span); box.append(lab);
+    }
+  }
+  for (const id of ["experience_years_min", "salary_min", "salary_max", "comment"]) $(id).addEventListener("input", onFormChange);
+}
+
+function status(key) { const l = labels[key]; return !l ? "" : l.done ? "done" : "draft"; }
+
+function renderList() {
+  const box = $("items"); box.innerHTML = "";
+  sample.forEach((r, idx) => {
+    const st = status(r.posting_key);
+    if (filter === "dev" && r.split !== "dev") return;
+    if (filter === "test" && r.split !== "test") return;
+    if (filter === "todo" && st === "done") return;
+    const div = document.createElement("div");
+    div.className = "item" + (idx === current ? " active" : "");
+    div.innerHTML = `<span class="n"></span><span><div class="t"></div><div class="s"></div></span><span class="dot ${st}"></span>`;
+    div.querySelector(".n").textContent = r.pick_order;
+    div.querySelector(".t").textContent = r.title;
+    div.querySelector(".s").textContent = `${r.split} · ${r.company || r.source}`;
+    div.addEventListener("click", () => go(idx));
+    box.append(div);
+  });
+  const cnt = s => sample.filter(r => r.split === s && status(r.posting_key) === "done").length;
+  const tot = s => sample.filter(r => r.split === s).length;
+  $("progress").textContent = `dev ${cnt("dev")}/${tot("dev")} · test ${cnt("test")}/${tot("test")}`;
+}
+
+function highlight(text) {
+  const ranges = [];
+  for (const m of MARKERS) {
+    m.re.lastIndex = 0;
+    for (const hit of text.matchAll(m.re)) {
+      if (hit[0].length) ranges.push({ s: hit.index, e: hit.index + hit[0].length, cls: m.cls });
+    }
+  }
+  ranges.sort((a, b) => a.s - b.s || b.e - a.e);
+  const frag = document.createDocumentFragment(); let pos = 0; const counts = {};
+  for (const r of ranges) {
+    if (r.s < pos) continue;                       // overlapping match: keep the first
+    if (r.s > pos) frag.append(document.createTextNode(text.slice(pos, r.s)));
+    const mk = document.createElement("mark"); mk.className = r.cls; mk.textContent = text.slice(r.s, r.e);
+    frag.append(mk); pos = r.e; counts[r.cls] = (counts[r.cls] || 0) + 1;
+  }
+  frag.append(document.createTextNode(text.slice(pos)));
+  return { frag, counts };
+}
+
+function renderDoc() {
+  const r = sample[current];
+  $("title").textContent = r.title;
+  const meta = $("meta"); meta.innerHTML = "";
+  const b = document.createElement("span"); b.className = "badge " + r.split; b.textContent = r.split;
+  meta.append(b, document.createTextNode(`№ ${r.pick_order} · ${r.company} · ${r.source} · ${r.role_family || ""} · ${r.location_raw || ""} · `));
+  if (r.url) { const a = document.createElement("a"); a.href = r.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = "открыть вакансию"; meta.append(a); }
+  const { frag, counts } = highlight(r.description_text);
+  $("text").innerHTML = ""; $("text").append(frag);
+  const chips = $("chips"); chips.innerHTML = "";
+  for (const m of MARKERS) {
+    const c = document.createElement("span"); c.className = "chip";
+    c.innerHTML = `<i style="background:var(--c-${m.cls})"></i>`;
+    c.append(document.createTextNode(`${m.name}: ${counts[m.cls] || 0}`));
+    let k = -1;
+    c.addEventListener("click", () => {
+      const marks = $("text").querySelectorAll("mark." + m.cls);
+      if (!marks.length) return;
+      k = (k + 1) % marks.length;
+      document.querySelectorAll("mark.flash").forEach(x => x.classList.remove("flash"));
+      marks[k].classList.add("flash"); marks[k].scrollIntoView({ block: "center", behavior: "smooth" });
+    });
+    chips.append(c);
+  }
+  $("doc").scrollTop = 0;
+}
+
+function renderForm() {
+  const l = labels[sample[current].posting_key] || {};
+  for (const field of Object.keys(FIELDS)) {
+    document.querySelectorAll(`input[name=${field}]`).forEach(inp => { inp.checked = l[field] === inp.value; });
+  }
+  for (const id of ["experience_years_min", "salary_min", "salary_max", "comment"]) $(id).value = l[id] ?? "";
+  $("errors").textContent = "";
+  syncDisabled();
+}
+
+function readForm() {
+  const l = {};
+  for (const field of Object.keys(FIELDS)) {
+    const c = document.querySelector(`input[name=${field}]:checked`); l[field] = c ? c.value : "";
+  }
+  for (const id of ["experience_years_min", "salary_min", "salary_max", "comment"]) l[id] = $(id).value.trim();
+  return l;
+}
+
+function syncDisabled() {
+  const l = readForm();
+  $("f_german_level").disabled = !l.german_requirement || l.german_requirement === "not_mentioned";
+  $("f_remote_region").disabled = l.workplace !== "remote";
+}
+
+function onFormChange() {
+  syncDisabled();
+  const key = sample[current].posting_key;
+  const prev = labels[key] || {};
+  labels[key] = { ...readForm(), done: false, labeled_at: prev.labeled_at || "" };
+  saveStorage(); renderList();
+}
+
+function go(idx) {
+  if (idx < 0 || idx >= sample.length) return;
+  current = idx; renderList(); renderDoc(); renderForm();
+  const active = document.querySelector(".item.active"); if (active) active.scrollIntoView({ block: "nearest" });
+}
+
+function markDone() {
+  const l = normalise(readForm());
+  const errs = validate(l);
+  if (errs.length) { $("errors").textContent = errs.join(". "); return; }
+  labels[sample[current].posting_key] = { ...l, done: true, labeled_at: new Date().toISOString() };
+  saveStorage();
+  // next posting that is not done yet, in pick order
+  let next = sample.findIndex((r, i) => i > current && status(r.posting_key) !== "done");
+  if (next === -1) next = sample.findIndex(r => status(r.posting_key) !== "done");
+  if (next === -1) { renderList(); renderForm(); $("errors").textContent = "Всё размечено. Скачай labels.csv."; return; }
+  go(next);
+}
+
+// ---------- Import / export ----------
+function exportLabels() {
+  const keys = new Set(sample.map(r => r.posting_key));
+  const order = sample.length ? sample.map(r => r.posting_key) : Object.keys(labels);
+  const rows = order.filter(k => labels[k] && labels[k].done && (!sample.length || keys.has(k)))
+    .map(k => ({ posting_key: k, split: (sample.find(r => r.posting_key === k) || {}).split || labels[k].split || "", ...normalise(labels[k]) }));
+  const blob = new Blob([toCSV(rows, LABEL_COLUMNS)], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "labels.csv";
+  document.body.append(a); a.click(); a.remove();
+  $("saveStatus").textContent = `Скачано: ${rows.length} готовых. Положи файл в eval/labels.csv`;
+}
+
+function importLabels(text) {
+  const rows = parseCSV(text);
+  const needed = ["posting_key", "german_requirement", "seniority", "workplace"];
+  const missing = rows.length ? needed.filter(c => !(c in rows[0])) : needed;
+  if (missing.length) {
+    alert("Это не файл разметки (нет колонок " + missing.join(", ") + ").\n\n" +
+          "Файл выборки samples/eval_sample.csv открывается левой кнопкой «Открыть samples/eval_sample.csv». " +
+          "Кнопкой «Загрузить labels.csv» выбирают только скачанный ранее labels.csv. Ничего не изменено.");
+    return;
+  }
+  let loaded = 0, skipped = 0;
+  for (const r of rows) {
+    const l = {}; for (const c of LABEL_COLUMNS) if (c !== "posting_key") l[c] = r[c] ?? "";
+    if (validate(l).length) { skipped++; continue; }   // never overwrite with an incomplete row
+    labels[r.posting_key] = { ...l, done: true }; loaded++;
+  }
+  saveStorage(); if (sample.length) { renderList(); renderForm(); }
+  alert(`Загружено готовых: ${loaded}` + (skipped ? `, пропущено неполных строк: ${skipped}` : "") +
+        (sample.length ? "" : ".\n\nТеперь открой samples/eval_sample.csv левой кнопкой."));
+}
+
+function loadSample(text) {
+  const rows = parseCSV(text);
+  const missing = rows.length ? SAMPLE_REQUIRED.filter(c => !(c in rows[0])) : SAMPLE_REQUIRED;
+  if (missing.length) { alert("В файле нет колонок: " + missing.join(", ") + ". Нужен samples/eval_sample.csv"); return; }
+  sample = rows.sort((a, b) => Number(a.pick_order) - Number(b.pick_order));
+  $("empty").classList.add("hidden"); $("app").classList.remove("hidden");
+  const first = sample.findIndex(r => status(r.posting_key) !== "done");
+  go(first === -1 ? 0 : first);
+}
+
+// ---------- Wiring ----------
+loadStorage();
+buildOptions();
+$("storageStatus").textContent = storageOk
+  ? `В этом браузере уже сохранено: ${Object.values(labels).filter(l => l.done).length} готовых.`
+  : "Браузер не даёт сохранять в своё хранилище: открывай страницу через локальный сервер (см. README) и скачивай labels.csv почаще.";
+$("sampleFile").addEventListener("change", e => { const f = e.target.files[0]; if (f) f.text().then(loadSample); e.target.value = ""; });
+$("labelsFile").addEventListener("change", e => { const f = e.target.files[0]; if (f) f.text().then(importLabels); e.target.value = ""; });
+$("exportBtn").addEventListener("click", exportLabels);
+$("doneBtn").addEventListener("click", markDone);
+$("prevBtn").addEventListener("click", () => go(current - 1));
+$("clearBtn").addEventListener("click", () => { delete labels[sample[current].posting_key]; saveStorage(); renderForm(); renderList(); });
+document.querySelectorAll("#list .filters button").forEach(b => b.addEventListener("click", () => {
+  filter = b.dataset.f; document.querySelectorAll("#list .filters button").forEach(x => x.classList.toggle("on", x === b)); renderList();
+}));
+// Cmd+Enter (Mac) or Ctrl+Enter: "Готово → следующая", from anywhere on the page
+document.addEventListener("keydown", e => {
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && sample.length) { e.preventDefault(); markDone(); }
+});
+</script>
+</body>
+</html>
