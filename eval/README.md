@@ -60,3 +60,40 @@ python3 scripts/compare_labels.py > eval/annotator_agreement.md
 ```
 
 The suggestions (`samples/eval_suggestions.jsonl`) contain quotes from the postings and stay out of git.
+
+## Results: AI labeling, prompt v1 (08.12.2026)
+
+The AI step (n8n workflow `workflows/ai_labeling.json`, prompt `prompts/label_postings_v1.md` +
+`labeling_guide.md`, structured outputs) was scored with `scripts/score_ai_labels.py`; every run is
+in `ai_runs.csv`. The model for the daily run (Claude Haiku 5.5) was chosen on `dev` before `test`
+was scored; `test` was scored once.
+
+| | Haiku 5.5 | Sonnet 5.5 |
+|---|---|---|
+| `dev`, all fields right (30 postings) | 100% (89–100) | – |
+| `test`, all fields right (70 postings) | **89%** (79–94) | 87% (77–93) |
+| `test`, German texts (47) | 85% (72–93) | 83% (70–91) |
+| `test`, English texts (23, reference labeled with no suggestions) | 96% (79–99) | 96% (79–99) |
+| `test`, single fields | 96–100% | 94–100% |
+| cost per 1000 postings, list prices | **$1** | $15 |
+
+95% confidence intervals (Wilson) in brackets. The larger model is not better here, so the daily run
+uses the model that costs 15 times less. `dev` is at 100% because the guide was clarified on its
+hard cases; the `test` score is the one to quote.
+
+Where the AI disagrees with the reference on `test` (Haiku: 10 field values in 8 postings):
+
+- **Remote or hybrid** (3 postings): benefits like "EU Remote Working", "im Büro oder von zuhause, du
+  entscheidest" or a "work from home budget". "EU Remote Working" in consulting firms often means
+  working from another EU country for some weeks a year, so the guide's own example may be wrong
+  here; it is left as is, because changing the reference after seeing the AI answers would bend the
+  score toward the AI.
+- **Seniority without a standard word** (2): "Fachexpert:in", "(Senior-Level)" inside the text.
+- **Experience with an alternative** (1): "at least 3 years; 2 with
+  logistics experience".
+- **German "fluent or willing to learn"** (1): reference `nice_to_have`, both models `required`.
+- **Contradiction caught by the check** (1): German level missing although German is mentioned;
+  the row was saved as `needs_review`, as designed.
+
+These cases are candidates for prompt v2. A new prompt version must be tuned on `dev` and scored on
+postings it has not seen; the current `test` set has now been looked at in detail.

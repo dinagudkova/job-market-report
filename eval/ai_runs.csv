@@ -1,0 +1,4 @@
+date,split,prompt_version,model,postings,needs_review,german_requirement,german_level,experience_years_min,seniority,workplace,remote_region,salary_min,salary_max,salary_period,all_fields,input_tokens,output_tokens,cost_usd
+2026-12-08,dev,v1,claude-haiku-5-5,30,1,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,175436,25787,0.0304
+2026-12-08,test,v1,claude-haiku-5-5,70,1,0.986,0.986,0.986,0.971,0.957,0.971,1.0,1.0,1.0,0.886,402054,59803,0.0701
+2026-12-08,test,v1,claude-sonnet-5-5,70,1,0.986,1.0,0.971,0.971,0.943,0.957,1.0,1.0,1.0,0.871,402054,26110,1.0652

@@ -1,0 +1,531 @@
+{
+  "name": "AI labeling",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "9a20077a-c0c1-59ec-801f-aea61b3fc6cf",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 11,
+              "triggerAtMinute": 15
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        224
+      ],
+      "id": "eb5867a2-8bca-5b4f-b843-2d9b2e22c4a9",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Settings for a manual run. Change them here before \"Execute workflow\":\n//   mode            'dev' (30 postings for tuning the prompt), 'test' (70, for the final score only),\n//                   'eval' (all 100) or 'daily' (open postings not labeled yet)\n//   model           e.g. 'claude-haiku-5-5', 'claude-sonnet-5-5'; '' = the model in ai.settings\n//   prompt_version  e.g. 'v1'; '' = the version in ai.settings\n//   limit           how many postings at most; null = all (daily: ai.settings.max_per_run)\nreturn [{ json: { mode: 'dev', model: 'claude-haiku-5-5', prompt_version: '', limit: null } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "32f5c280-6d14-5a84-8e89-9db221ebd6ed",
+      "name": "Manual run settings"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Settings for the scheduled run: new and changed open postings, prompt and model from ai.settings.\nreturn [{ json: { mode: 'daily', model: '', prompt_version: '', limit: null } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        224
+      ],
+      "id": "2d5d62c9-351a-5df5-8383-e9328e0fb414",
+      "name": "Daily run settings"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Turns the run settings into the arguments of ai.postings_to_label(mode, model, prompt_version, limit),\n// quoted for SQL, so the next node can call the function.\nconst s = $input.first().json;\nconst text = v => (v === null || v === undefined || String(v).trim() === '') ? 'NULL' : `'${String(v).trim().replace(/'/g, \"''\")}'`;\nconst int = v => (v === null || v === undefined || String(v).trim() === '') ? 'NULL' : String(parseInt(v, 10));\nif (!['daily', 'dev', 'test', 'eval'].includes(s.mode)) throw new Error(`mode must be daily, dev, test or eval, not ${s.mode}`);\nif (s.limit !== null && s.limit !== undefined && String(s.limit).trim() !== '' && !(parseInt(s.limit, 10) > 0)) throw new Error('limit must be a positive number or null');\nreturn [{ json: { ...s, sql_args: [text(s.mode), text(s.model), text(s.prompt_version), int(s.limit)].join(', ') } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        112
+      ],
+      "id": "5c217972-9bc9-56f5-ba07-3cdb6e1ec160",
+      "name": "SQL arguments"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT * FROM ai.postings_to_label({{ $json.sql_args }});",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        672,
+        112
+      ],
+      "id": "a514355f-8e7d-59f3-86eb-d1bfd1068b83",
+      "name": "Postings to label",
+      "credentials": {
+        "postgres": {
+          "id": "SnnwSbbcuPmlJlfU",
+          "name": "job-market postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// One Claude API request per posting. The answer must follow the JSON schema stored with the\n// prompt version (structured outputs), so every field comes back with an allowed value.\nreturn $input.all().map(item => {\n  const p = item.json;\n  return { json: {\n    posting_key: p.posting_key,\n    description_hash: p.description_hash,\n    prompt_version: p.prompt_version,\n    model: p.model,\n    posting_text: p.posting_text,\n    request: {\n      model: p.model,\n      max_tokens: 2000,\n      system: p.system_text,\n      messages: [{ role: 'user', content: 'Label this job posting.\\n\\n<posting>\\n' + p.posting_text + '\\n</posting>' }],\n      output_config: { format: { type: 'json_schema', schema: p.output_schema } },\n    },\n  } };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        112
+      ],
+      "id": "17fc9b64-cb3e-5f7d-b5fc-6c2dadd31d5c",
+      "name": "Build request"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 500
+            }
+          },
+          "timeout": 120000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1120,
+        112
+      ],
+      "id": "08edf79d-6bd7-5e9f-99e9-cfd5d79b8d3f",
+      "name": "Claude API",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Checks every answer and turns it into one row of ai.posting_labels.\n//   ok            the answer passed every check\n//   needs_review  something is off (value not allowed, quote not in the text, fields contradict\n//                 each other, answer cut off): the row is saved, a person looks at it\n//   error         the API call failed after the retries: nothing to save but the error;\n//                 the posting is sent again on the next run\nconst ENUMS = {\n  german_requirement: ['required', 'nice_to_have', 'not_mentioned'],\n  german_level: ['A1-A2', 'B1-B2', 'C1-C2', 'native', 'not_specified'],\n  seniority: ['intern_student', 'junior', 'mid', 'senior', 'lead', 'not_specified'],\n  workplace: ['onsite', 'hybrid', 'remote', 'not_specified'],\n  remote_region: ['germany', 'eu', 'worldwide', 'other', 'not_specified'],\n};\nconst PERIODS = ['year', 'month', 'hour'];\nconst squash = s => String(s ?? '').replace(/\\s+/g, ' ').trim().toLowerCase();\n\nfunction errorText(err) {\n  if (!err) return 'no answer';\n  if (typeof err === 'string') return err;\n  return [err.httpCode ?? err.status, err.message, err.description].filter(Boolean).join(': ').slice(0, 1000);\n}\n\nfunction emptyRow(req) {\n  return {\n    posting_key: req.posting_key, description_hash: req.description_hash,\n    prompt_version: req.prompt_version, model: req.model,\n    status: 'error', problems: null,\n    german_requirement: null, german_level: null, experience_years_min: null, seniority: null,\n    workplace: null, remote_region: null, salary_min: null, salary_max: null, salary_period: null,\n    comment: null, evidence: null, response: null, stop_reason: null,\n    input_tokens: null, output_tokens: null, n8n_execution_id: String($execution.id),\n  };\n}\n\nfunction wholeNumber(v, name, problems, max) {\n  const s = String(v ?? '').trim();\n  if (s === '') return null;\n  if (!/^\\d+$/.test(s) || (max !== undefined && Number(s) > max)) { problems.push(`${name}: not a whole number${max !== undefined ? ' up to ' + max : ''}: ${s}`); return null; }\n  return Number(s);\n}\n\nreturn $input.all().map((item, i) => {\n  const req = $('Build request').itemMatching(i).json;\n  const row = emptyRow(req);\n  const res = item.json;\n\n  if (res.error || !Array.isArray(res.content)) {\n    row.problems = errorText(res.error);\n    return { json: row };\n  }\n\n  const problems = [];\n  row.stop_reason = res.stop_reason ?? null;\n  row.input_tokens = res.usage?.input_tokens ?? null;\n  row.output_tokens = res.usage?.output_tokens ?? null;\n  if (res.stop_reason !== 'end_turn') problems.push(`answer not complete: stop_reason ${res.stop_reason}`);\n\n  let a;\n  try {\n    a = JSON.parse(res.content.find(b => b.type === 'text')?.text ?? '');\n  } catch (e) {\n    row.status = 'needs_review';\n    row.problems = [...problems, 'answer is not JSON'].join('; ');\n    return { json: row };\n  }\n  row.response = a;\n\n  // Allowed values (compared ignoring case, as the API may change the case of enum values)\n  for (const [field, allowed] of Object.entries(ENUMS)) {\n    const raw = String(a[field]?.value ?? '').trim();\n    if (raw === '') { row[field] = null; continue; }\n    const hit = allowed.find(v => v.toLowerCase() === raw.toLowerCase());\n    if (!hit) problems.push(`${field}: value not allowed: ${raw}`);\n    row[field] = hit ?? null;\n  }\n  for (const field of ['german_requirement', 'seniority', 'workplace']) {\n    if (row[field] === null && !problems.some(p => p.startsWith(field))) problems.push(`${field}: empty`);\n  }\n  row.experience_years_min = wholeNumber(a.experience_years_min?.value, 'experience_years_min', problems, 30);\n  row.salary_min = wholeNumber(a.salary?.min, 'salary_min', problems);\n  row.salary_max = wholeNumber(a.salary?.max, 'salary_max', problems);\n  const period = String(a.salary?.period ?? '').trim().toLowerCase();\n  row.salary_period = PERIODS.includes(period) ? period : null;\n  row.comment = String(a.comment ?? '').trim() || null;\n\n  // Fields that only apply in some cases are cleared, as on the labeling page\n  if (row.german_requirement === 'not_mentioned') row.german_level = null;\n  else if (row.german_requirement && !row.german_level) problems.push('german_level empty although German is mentioned');\n  if (row.workplace !== 'remote') row.remote_region = null;\n  else if (!row.remote_region) problems.push('remote_region empty although workplace is remote');\n  if (row.salary_min === null && row.salary_max === null) row.salary_period = null;\n  else if (!row.salary_period) problems.push('salary without period');\n  if (row.salary_min !== null && row.salary_max !== null && row.salary_min > row.salary_max) problems.push('salary_min > salary_max');\n\n  // Every quote must be in the posting: a quote that is not there means the model made it up\n  const text = squash(req.posting_text);\n  const evidence = {};\n  for (const field of [...Object.keys(ENUMS), 'experience_years_min', 'salary']) {\n    const q = String(a[field]?.quote ?? '').trim();\n    if (!q) continue;\n    evidence[field] = q;\n    if (!text.includes(squash(q))) problems.push(`${field}: quote not found in the text`);\n  }\n  row.evidence = evidence;\n\n  row.status = problems.length ? 'needs_review' : 'ok';\n  row.problems = problems.length ? problems.join('; ') : null;\n  return { json: row };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        112
+      ],
+      "id": "e19bf475-6149-54d2-af1f-753f108e3811",
+      "name": "Check answer"
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "value": "ai",
+          "mode": "list",
+          "cachedResultName": "ai"
+        },
+        "table": {
+          "__rl": true,
+          "value": "posting_labels",
+          "mode": "list",
+          "cachedResultName": "posting_labels"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "posting_key",
+              "displayName": "posting_key",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "description_hash",
+              "displayName": "description_hash",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "prompt_version",
+              "displayName": "prompt_version",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "model",
+              "displayName": "model",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "problems",
+              "displayName": "problems",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "german_requirement",
+              "displayName": "german_requirement",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "german_level",
+              "displayName": "german_level",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "experience_years_min",
+              "displayName": "experience_years_min",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "seniority",
+              "displayName": "seniority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "workplace",
+              "displayName": "workplace",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "remote_region",
+              "displayName": "remote_region",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "salary_min",
+              "displayName": "salary_min",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "salary_max",
+              "displayName": "salary_max",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "salary_period",
+              "displayName": "salary_period",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "comment",
+              "displayName": "comment",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "evidence",
+              "displayName": "evidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "object",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "response",
+              "displayName": "response",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "object",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "stop_reason",
+              "displayName": "stop_reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "input_tokens",
+              "displayName": "input_tokens",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "output_tokens",
+              "displayName": "output_tokens",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "n8n_execution_id",
+              "displayName": "n8n_execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "skipOnConflict": true
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1568,
+        112
+      ],
+      "id": "5504584b-a5c5-5fca-94eb-cdec88155898",
+      "name": "Save labels",
+      "credentials": {
+        "postgres": {
+          "id": "SnnwSbbcuPmlJlfU",
+          "name": "job-market postgres"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Manual run settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Daily run settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual run settings": {
+      "main": [
+        [
+          {
+            "node": "SQL arguments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily run settings": {
+      "main": [
+        [
+          {
+            "node": "SQL arguments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL arguments": {
+      "main": [
+        [
+          {
+            "node": "Postings to label",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postings to label": {
+      "main": [
+        [
+          {
+            "node": "Build request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build request": {
+      "main": [
+        [
+          {
+            "node": "Claude API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude API": {
+      "main": [
+        [
+          {
+            "node": "Check answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check answer": {
+      "main": [
+        [
+          {
+            "node": "Save labels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}
